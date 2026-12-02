@@ -23,8 +23,23 @@ import {
   X,
   XCircle,
   Trash2,
+  CalendarCheck,
+  CreditCard,
+  FileText,
+  ShieldCheck,
 } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import {
   Dialog,
   DialogContent,
@@ -62,6 +77,78 @@ interface InquiryMetadata {
   notes?: string
   source?: string
   inquiryStatus?: 'accepted' | 'rejected'
+  bookingId?: string
+  bookingNumber?: string
+  documentNumber?: string
+  documentType?: string
+  drivingLicenseNumber?: string
+  drivingLicenseExpiry?: string
+}
+
+interface AdvVehicle {
+  id: string
+  brand: string
+  model: string
+  variant?: string
+  registration_number: string
+  daily_rate: number
+  status: string
+}
+
+interface AdvCustomer {
+  id: string
+  customer_code?: string
+  profile?: {
+    full_name?: string
+    phone?: string
+    email?: string
+  } | null
+}
+
+interface AdvReservation {
+  id: string
+  booking_number: string
+  pickup_datetime: string
+  return_datetime: string
+  grand_total: number
+  amount_paid: number
+  outstanding_amount: number
+  status: string
+  payment_status: string
+  notes?: string
+  vehicle?: {
+    id: string
+    brand: string
+    model: string
+    registration_number: string
+  } | null
+  customer?: {
+    id: string
+    profile?: {
+      full_name?: string
+      phone?: string
+    } | null
+  } | null
+}
+
+function toLocalInputValue(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function parseInquiryDateInput(dateStr?: string, defaultHour = 10): string {
+  if (!dateStr) {
+    const d = new Date()
+    d.setHours(defaultHour, 0, 0, 0)
+    return toLocalInputValue(d)
+  }
+  const parsed = new Date(dateStr.includes('T') ? dateStr : `${dateStr}T${String(defaultHour).padStart(2, '0')}:00`)
+  if (Number.isNaN(parsed.getTime())) {
+    const d = new Date()
+    d.setHours(defaultHour, 0, 0, 0)
+    return toLocalInputValue(d)
+  }
+  return toLocalInputValue(parsed)
 }
 
 interface UiNotification {
@@ -250,6 +337,16 @@ function extractMetadata(data?: Record<string, unknown> | null): InquiryMetadata
       data.inquiry_status === 'accepted' || data.inquiry_status === 'rejected'
         ? data.inquiry_status
         : undefined,
+    bookingId: str('booking_id'),
+    bookingNumber: str('booking_number'),
+    documentNumber: str('document_number') || str('doc_number') || str('id_number'),
+    documentType: str('document_type') || str('doc_type'),
+    drivingLicenseNumber:
+      str('driving_license_number') ||
+      str('driving_licence_number') ||
+      str('dl_number') ||
+      str('license_number'),
+    drivingLicenseExpiry: str('driving_license_expiry') || str('dl_expiry'),
   }
 
   if (!meta.customerName && !meta.phone && !meta.vehicleName && !meta.pickupLocation) {
@@ -277,16 +374,53 @@ function toUiNotification(row: DbNotification): UiNotification {
 }
 
 export default function AdminNotificationsPage() {
-  const [filter, setFilter] = useState<'all' | 'pickup' | 'rejected'>('all')
+  const [filter, setFilter] = useState<'all' | 'pickup' | 'advance' | 'rejected'>('all')
   const [notifications, setNotifications] = useState<UiNotification[]>([])
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [successMsg, setSuccessMsg] = useState<string | null>(null)
   const [markingAll, setMarkingAll] = useState(false)
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null)
   const [pendingConfirm, setPendingConfirm] = useState<{
     notification: UiNotification
     action: 'accept' | 'reject' | 'delete'
   } | null>(null)
+
+  // Advance Booking State
+  const [advVehicles, setAdvVehicles] = useState<AdvVehicle[]>([])
+  const [advCustomers, setAdvCustomers] = useState<AdvCustomer[]>([])
+  const [reservations, setReservations] = useState<AdvReservation[]>([])
+  const [advModalOpen, setAdvModalOpen] = useState(false)
+  const [advSubmitting, setAdvSubmitting] = useState(false)
+  const [advError, setAdvError] = useState<string | null>(null)
+  const [advCustomerMode, setAdvCustomerMode] = useState<'new' | 'existing'>('new')
+  const [advCustomerId, setAdvCustomerId] = useState('')
+  const [advCustomerName, setAdvCustomerName] = useState('')
+  const [advCustomerPhone, setAdvCustomerPhone] = useState('')
+  const [advCustomerEmail, setAdvCustomerEmail] = useState('')
+  const [advDrivingLicense, setAdvDrivingLicense] = useState('')
+  const [advDocNumber, setAdvDocNumber] = useState('')
+  const [advVehicleId, setAdvVehicleId] = useState('')
+  const [advPickupDt, setAdvPickupDt] = useState('')
+  const [advReturnDt, setAdvReturnDt] = useState('')
+  const [advAmount, setAdvAmount] = useState('')
+  const [advPaymentMethod, setAdvPaymentMethod] = useState('upi')
+  const [advNotes, setAdvNotes] = useState('')
+  const [advInquiryId, setAdvInquiryId] = useState<string | null>(null)
+  const [resActionId, setResActionId] = useState<string | null>(null)
+
+  const fetchAdvanceData = useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/advance-booking', { cache: 'no-store' })
+      if (!res.ok) return
+      const data = await res.json()
+      setAdvVehicles(Array.isArray(data.vehicles) ? data.vehicles : [])
+      setAdvCustomers(Array.isArray(data.customers) ? data.customers : [])
+      setReservations(Array.isArray(data.reservations) ? data.reservations : [])
+    } catch {
+      // Non-blocking
+    }
+  }, [])
 
   const fetchNotifications = useCallback(async () => {
     setLoading(true)
@@ -308,7 +442,153 @@ export default function AdminNotificationsPage() {
 
   useEffect(() => {
     void fetchNotifications()
-  }, [fetchNotifications])
+    void fetchAdvanceData()
+  }, [fetchNotifications, fetchAdvanceData])
+
+  const openAdvanceBookingModal = (inquiry?: UiNotification) => {
+    setAdvError(null)
+    if (inquiry?.meta) {
+      setAdvInquiryId(inquiry.id)
+      setAdvCustomerMode('new')
+      setAdvCustomerId('')
+      setAdvCustomerName(inquiry.meta.customerName || '')
+      setAdvCustomerPhone(inquiry.meta.phone || '')
+      setAdvCustomerEmail('')
+      setAdvDrivingLicense(inquiry.meta.drivingLicenseNumber || '')
+      setAdvDocNumber(inquiry.meta.documentNumber || '')
+
+      const matchedVehicle = advVehicles.find(
+        (v) =>
+          (inquiry.meta?.registrationNumber &&
+            v.registration_number.toLowerCase() === inquiry.meta.registrationNumber.toLowerCase()) ||
+          (inquiry.meta?.vehicleName &&
+            `${v.brand} ${v.model}`.toLowerCase().includes(inquiry.meta.vehicleName.toLowerCase()))
+      )
+      setAdvVehicleId(matchedVehicle?.id || advVehicles[0]?.id || '')
+      setAdvPickupDt(parseInquiryDateInput(inquiry.meta.pickupDate, 10))
+      const defaultRet = inquiry.meta.returnDate
+        ? parseInquiryDateInput(inquiry.meta.returnDate, 10)
+        : (() => {
+            const tmrw = new Date(Date.now() + 24 * 60 * 60 * 1000)
+            tmrw.setHours(10, 0, 0, 0)
+            return toLocalInputValue(tmrw)
+          })()
+      setAdvReturnDt(defaultRet)
+      setAdvAmount('')
+      setAdvPaymentMethod('upi')
+      const docNoteParts = [
+        inquiry.meta.documentNumber ? `Doc/ID: ${inquiry.meta.documentNumber}` : '',
+        inquiry.meta.drivingLicenseNumber ? `DL: ${inquiry.meta.drivingLicenseNumber}` : '',
+        inquiry.meta.notes || '',
+      ].filter(Boolean)
+      setAdvNotes(docNoteParts.join(' • ') || 'Advance payment received on call')
+    } else {
+      setAdvInquiryId(null)
+      setAdvCustomerMode('new')
+      setAdvCustomerId('')
+      setAdvCustomerName('')
+      setAdvCustomerPhone('')
+      setAdvCustomerEmail('')
+      setAdvDrivingLicense('')
+      setAdvDocNumber('')
+      setAdvVehicleId(advVehicles[0]?.id || '')
+      const now = new Date()
+      now.setMinutes(0, 0, 0)
+      const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000)
+      setAdvPickupDt(toLocalInputValue(now))
+      setAdvReturnDt(toLocalInputValue(tomorrow))
+      setAdvAmount('')
+      setAdvPaymentMethod('upi')
+      setAdvNotes('Advance payment received on call')
+    }
+    setAdvModalOpen(true)
+  }
+
+  const selectedAdvVehicle = advVehicles.find((v) => v.id === advVehicleId)
+  const advDurationDays = (() => {
+    if (!advPickupDt || !advReturnDt) return 1
+    const s = new Date(advPickupDt)
+    const e = new Date(advReturnDt)
+    if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime()) || e <= s) return 1
+    return Math.max(1, Math.ceil((e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24)))
+  })()
+  const advEstimatedTotal = advDurationDays * Number(selectedAdvVehicle?.daily_rate || 0)
+  const advPaidNum = Math.max(0, Number(advAmount) || 0)
+  const advBalanceDue = Math.max(0, advEstimatedTotal - advPaidNum)
+
+  const handleAdvanceBookingSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setAdvSubmitting(true)
+    setAdvError(null)
+    try {
+      const payload = {
+        vehicle_id: advVehicleId,
+        customer_id: advCustomerMode === 'existing' ? advCustomerId : undefined,
+        customer_name: advCustomerMode === 'new' ? advCustomerName : undefined,
+        customer_phone: advCustomerMode === 'new' ? advCustomerPhone : undefined,
+        customer_email: advCustomerMode === 'new' ? advCustomerEmail : undefined,
+        pickup_datetime: advPickupDt,
+        return_datetime: advReturnDt,
+        advance_amount: advPaidNum,
+        payment_method: advPaymentMethod,
+        driving_license_number: advDrivingLicense,
+        document_number: advDocNumber,
+        notes: advNotes,
+        inquiry_id: advInquiryId,
+      }
+
+      const res = await fetch('/api/admin/advance-booking', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        throw new Error(data?.error || 'Failed to reserve vehicle')
+      }
+
+      setAdvModalOpen(false)
+      setSuccessMsg(
+        `Car reserved successfully (${data.reservation?.booking_number || 'Confirmed'}) with ₹${advPaidNum.toLocaleString('en-IN')} advance!`
+      )
+      setTimeout(() => setSuccessMsg(null), 5000)
+      setFilter('advance')
+      await Promise.all([fetchAdvanceData(), fetchNotifications()])
+      window.dispatchEvent(new Event('jsd-sidebar-counts-refresh'))
+    } catch (err: unknown) {
+      setAdvError(err instanceof Error ? err.message : 'Failed to create advance booking')
+    } finally {
+      setAdvSubmitting(false)
+    }
+  }
+
+  const handleReservationAction = async (bookingId: string, action: 'start_trip' | 'cancel') => {
+    setResActionId(bookingId)
+    setErrorMsg(null)
+    try {
+      const res = await fetch('/api/admin/advance-booking', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ booking_id: bookingId, action }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        throw new Error(data?.error || 'Failed to update reservation')
+      }
+      setSuccessMsg(
+        action === 'start_trip'
+          ? 'Trip started! Vehicle moved to Active Rentals.'
+          : 'Advance reservation cancelled and vehicle released.'
+      )
+      setTimeout(() => setSuccessMsg(null), 4000)
+      await fetchAdvanceData()
+      window.dispatchEvent(new Event('jsd-sidebar-counts-refresh'))
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update reservation')
+    } finally {
+      setResActionId(null)
+    }
+  }
 
   const activeNotifications = notifications.filter((n) => n.meta?.inquiryStatus !== 'rejected')
   const rejectedCount = notifications.filter((n) => n.meta?.inquiryStatus === 'rejected').length
@@ -416,11 +696,21 @@ export default function AdminNotificationsPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <Button
+            size="sm"
+            onClick={() => openAdvanceBookingModal()}
+            className="text-xs h-8.5 rounded-xl gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-xs cursor-pointer"
+          >
+            <CalendarCheck className="w-3.5 h-3.5" /> Advance Booking
+          </Button>
           <Button
             variant="outline"
             size="sm"
-            onClick={() => void fetchNotifications()}
+            onClick={() => {
+              void fetchNotifications()
+              void fetchAdvanceData()
+            }}
             disabled={loading}
             className="text-xs h-8.5 rounded-xl gap-1.5"
           >
@@ -439,6 +729,13 @@ export default function AdminNotificationsPage() {
           )}
         </div>
       </div>
+
+      {successMsg && (
+        <div className="p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-2xl text-emerald-700 dark:text-emerald-400 text-xs flex items-center gap-2.5 shadow-sm">
+          <CheckCircle2 className="w-5 h-5 shrink-0" />
+          <span className="font-bold">{successMsg}</span>
+        </div>
+      )}
 
       {errorMsg && (
         <div className="p-4 bg-destructive/10 border border-destructive/30 rounded-2xl text-destructive text-xs flex items-center gap-2.5 shadow-sm">
@@ -510,6 +807,14 @@ export default function AdminNotificationsPage() {
         </Button>
         <Button
           size="sm"
+          variant={filter === 'advance' ? 'default' : 'ghost'}
+          onClick={() => setFilter('advance')}
+          className="text-xs h-8 rounded-xl font-semibold text-indigo-600 dark:text-indigo-400"
+        >
+          Advance Bookings ({reservations.length})
+        </Button>
+        <Button
+          size="sm"
           variant={filter === 'rejected' ? 'default' : 'ghost'}
           onClick={() => setFilter('rejected')}
           className="text-xs h-8 rounded-xl font-semibold text-rose-600 dark:text-rose-400"
@@ -518,8 +823,143 @@ export default function AdminNotificationsPage() {
         </Button>
       </div>
 
-      {/* Inquiry List */}
-      <div className="space-y-3">
+      {/* Advance Bookings List when tab active */}
+      {filter === 'advance' ? (
+        <div className="space-y-3">
+          {reservations.length === 0 ? (
+            <div className="p-12 text-center bg-card border border-border rounded-2xl shadow-xs space-y-3">
+              <CalendarCheck className="w-10 h-10 text-indigo-500 mx-auto" />
+              <div>
+                <h3 className="font-bold text-foreground">No advance bookings reserved yet</h3>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Click &quot;Advance Booking&quot; when a customer pays an advance on call to reserve a car for specific dates.
+                </p>
+              </div>
+              <Button
+                size="sm"
+                onClick={() => openAdvanceBookingModal()}
+                className="text-xs h-8.5 rounded-xl gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer"
+              >
+                <CalendarCheck className="w-3.5 h-3.5" /> Create Advance Booking
+              </Button>
+            </div>
+          ) : (
+            reservations.map((res) => {
+              const custName = res.customer?.profile?.full_name || 'Customer'
+              const custPhone = res.customer?.profile?.phone || ''
+              const vehName = res.vehicle ? `${res.vehicle.brand} ${res.vehicle.model}` : 'Vehicle'
+              const regNo = res.vehicle?.registration_number || ''
+              return (
+                <section
+                  key={res.id}
+                  className="w-full overflow-hidden rounded-xl border border-indigo-200/80 dark:border-border bg-white dark:bg-card shadow-2xs"
+                >
+                  <header className="flex flex-col gap-2 border-b border-slate-100 dark:border-border/60 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600">
+                        <CalendarCheck className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0 flex flex-wrap items-center gap-2">
+                        <h2 className="text-sm font-semibold text-slate-900 dark:text-foreground">
+                          {vehName} — {custName}
+                        </h2>
+                        {regNo && (
+                          <span className="rounded border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                            {regNo}
+                          </span>
+                        )}
+                        <Badge className="text-[10px] px-2 py-0 h-5 font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-50">
+                          Reserved ({res.booking_number})
+                        </Badge>
+                      </div>
+                    </div>
+                    <span className="text-[11px] font-mono text-slate-500">
+                      Booked {formatTimestamp(res.pickup_datetime)}
+                    </span>
+                  </header>
+
+                  <div className="px-4 py-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <div>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                        Customer
+                      </span>
+                      <p className="mt-0.5 text-xs font-semibold text-slate-900 dark:text-foreground">
+                        {custName} {custPhone ? `• ${formatDisplayPhone(custPhone)}` : ''}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                        Reserved Dates
+                      </span>
+                      <p className="mt-0.5 text-xs font-semibold text-slate-900 dark:text-foreground tabular-nums">
+                        {formatTimestamp(res.pickup_datetime)} → {formatTimestamp(res.return_datetime)}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                        Advance Paid
+                      </span>
+                      <p className="mt-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                        ₹{Number(res.amount_paid || 0).toLocaleString('en-IN')} / ₹{Number(res.grand_total || 0).toLocaleString('en-IN')}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                        Balance Due
+                      </span>
+                      <p className="mt-0.5 text-xs font-bold text-amber-600 tabular-nums">
+                        ₹{Number(res.outstanding_amount || 0).toLocaleString('en-IN')}
+                      </p>
+                    </div>
+                  </div>
+
+                  <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 dark:border-border/60 px-4 py-2">
+                    <div className="flex items-center gap-2">
+                      {custPhone && (
+                        <a
+                          href={`tel:${custPhone}`}
+                          className="inline-flex h-7.5 items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-border bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Phone className={iconClass} /> Call
+                        </a>
+                      )}
+                      {res.notes && (
+                        <span className="text-[11px] text-muted-foreground truncate max-w-xs">
+                          {res.notes}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={resActionId === res.id}
+                        onClick={() => void handleReservationAction(res.id, 'cancel')}
+                        className="inline-flex min-h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                      >
+                        <X className={iconClass} /> Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={resActionId === res.id}
+                        onClick={() => void handleReservationAction(res.id, 'start_trip')}
+                        className="inline-flex min-h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
+                      >
+                        {resActionId === res.id ? (
+                          <Loader2 className={`${iconClass} animate-spin`} />
+                        ) : (
+                          <CarFront className={iconClass} />
+                        )}
+                        Start Trip Now
+                      </button>
+                    </div>
+                  </footer>
+                </section>
+              )
+            })
+          )}
+        </div>
+      ) : (
+        <div className="space-y-3">
         {loading ? (
           <div className="p-12 text-center bg-card border border-border rounded-2xl shadow-xs">
             <Loader2 className="w-8 h-8 text-primary mx-auto mb-2 animate-spin" />
@@ -681,6 +1121,36 @@ export default function AdminNotificationsPage() {
                   ) : (
                     <p className="text-xs text-slate-600 dark:text-muted-foreground leading-relaxed">{n.body}</p>
                   )}
+
+                  {meta && (
+                    <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-border/60 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="flex items-center gap-2">
+                        <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                            Document Details {meta.documentType ? `(${meta.documentType})` : '(Form ID)'}
+                          </span>
+                          <span className="text-xs font-mono font-semibold text-slate-900 dark:text-foreground">
+                            {meta.documentNumber || 'Not provided'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                            Driving Licence
+                          </span>
+                          <span className="text-xs font-mono font-semibold text-slate-900 dark:text-foreground">
+                            {meta.drivingLicenseNumber
+                              ? `${meta.drivingLicenseNumber}${meta.drivingLicenseExpiry ? ` (Exp: ${meta.drivingLicenseExpiry})` : ''}`
+                              : 'To be verified at pickup'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Card Footer */}
@@ -716,6 +1186,16 @@ export default function AdminNotificationsPage() {
 
                   {/* Workflow Decision Actions */}
                   <div className="flex flex-wrap items-center gap-2">
+                    {n.type === 'booking_created' && meta?.inquiryStatus !== 'rejected' && !meta?.bookingId && (
+                      <button
+                        type="button"
+                        onClick={() => openAdvanceBookingModal(n)}
+                        className="inline-flex min-h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 text-xs font-semibold text-indigo-700 transition-colors hover:border-indigo-300 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-400"
+                      >
+                        <CalendarCheck aria-hidden="true" className={iconClass} />
+                        Advance Booking
+                      </button>
+                    )}
                     {n.type === 'booking_created' && !meta?.inquiryStatus && (
                       <>
                         <button
@@ -769,6 +1249,260 @@ export default function AdminNotificationsPage() {
           })
         )}
       </div>
+      )}
+
+      {/* Advance Booking Modal */}
+      <Dialog open={advModalOpen} onOpenChange={(open) => { if (!advSubmitting) setAdvModalOpen(open) }}>
+        <DialogContent className="sm:max-w-lg rounded-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-200">
+                <CalendarCheck className="h-4.5 w-4.5" />
+              </div>
+              <div>
+                <DialogTitle className="text-base font-bold">Reserve Car (Advance Booking)</DialogTitle>
+                <DialogDescription className="text-xs mt-0.5">
+                  Reserve a vehicle for specific dates when a customer pays an advance on call.
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          <form onSubmit={handleAdvanceBookingSubmit} className="space-y-4 pt-1">
+            {advError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{advError}</span>
+              </div>
+            )}
+
+            {/* Customer Mode Switch */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-bold">Customer Details</Label>
+                <div className="inline-flex rounded-lg border border-border p-0.5 bg-muted/40">
+                  <button
+                    type="button"
+                    onClick={() => setAdvCustomerMode('new')}
+                    className={cn(
+                      'px-2.5 py-1 text-[11px] font-semibold rounded-md cursor-pointer transition-colors',
+                      advCustomerMode === 'new' ? 'bg-white shadow-2xs text-foreground' : 'text-muted-foreground'
+                    )}
+                  >
+                    On-Call / New
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAdvCustomerMode('existing')}
+                    className={cn(
+                      'px-2.5 py-1 text-[11px] font-semibold rounded-md cursor-pointer transition-colors',
+                      advCustomerMode === 'existing' ? 'bg-white shadow-2xs text-foreground' : 'text-muted-foreground'
+                    )}
+                  >
+                    Existing
+                  </button>
+                </div>
+              </div>
+
+              {advCustomerMode === 'existing' ? (
+                <Select value={advCustomerId} onValueChange={setAdvCustomerId}>
+                  <SelectTrigger className="h-10 text-xs rounded-xl">
+                    <SelectValue placeholder="Select registered customer" />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-xl max-h-60">
+                    {advCustomers.map((c) => (
+                      <SelectItem key={c.id} value={c.id} className="text-xs">
+                        {c.profile?.full_name || 'Customer'} ({c.profile?.phone || c.customer_code})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <Input
+                    required
+                    placeholder="Customer Full Name *"
+                    value={advCustomerName}
+                    onChange={(e) => setAdvCustomerName(e.target.value)}
+                    className="h-10 text-xs rounded-xl"
+                  />
+                  <Input
+                    required
+                    placeholder="Mobile Number *"
+                    value={advCustomerPhone}
+                    onChange={(e) => setAdvCustomerPhone(e.target.value)}
+                    className="h-10 text-xs rounded-xl font-mono"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Driving Licence & Document Details */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="adv-dl" className="text-xs font-bold flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Driving Licence No.</span>
+                </Label>
+                <Input
+                  id="adv-dl"
+                  placeholder="e.g. RJ16 20210012345"
+                  value={advDrivingLicense}
+                  onChange={(e) => setAdvDrivingLicense(e.target.value.toUpperCase())}
+                  className="h-10 text-xs rounded-xl font-mono uppercase"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="adv-doc" className="text-xs font-bold flex items-center gap-1.5">
+                  <FileText className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Document / ID No.</span>
+                </Label>
+                <Input
+                  id="adv-doc"
+                  placeholder="Aadhaar / ID No."
+                  value={advDocNumber}
+                  onChange={(e) => setAdvDocNumber(e.target.value)}
+                  className="h-10 text-xs rounded-xl font-mono"
+                />
+              </div>
+            </div>
+
+            {/* Vehicle Selection */}
+            <div className="space-y-1.5">
+              <Label className="text-xs font-bold">Select Vehicle to Reserve *</Label>
+              <Select value={advVehicleId} onValueChange={setAdvVehicleId}>
+                <SelectTrigger className="h-10 text-xs rounded-xl">
+                  <SelectValue placeholder="Choose a vehicle" />
+                </SelectTrigger>
+                <SelectContent className="rounded-xl max-h-60">
+                  {advVehicles.map((v) => (
+                    <SelectItem key={v.id} value={v.id} className="text-xs">
+                      {v.brand} {v.model} ({v.registration_number}) — ₹{Number(v.daily_rate || 0).toLocaleString('en-IN')}/day
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* From Date -> To Date */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="adv-from" className="text-xs font-bold">From Date &amp; Time *</Label>
+                <Input
+                  id="adv-from"
+                  type="datetime-local"
+                  required
+                  value={advPickupDt}
+                  onClick={(e) => {
+                    try { e.currentTarget.showPicker?.() } catch {}
+                  }}
+                  onChange={(e) => setAdvPickupDt(e.target.value)}
+                  className="h-10 text-xs rounded-xl cursor-pointer"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="adv-to" className="text-xs font-bold">To Date &amp; Time *</Label>
+                <Input
+                  id="adv-to"
+                  type="datetime-local"
+                  required
+                  value={advReturnDt}
+                  min={advPickupDt}
+                  onClick={(e) => {
+                    try { e.currentTarget.showPicker?.() } catch {}
+                  }}
+                  onChange={(e) => setAdvReturnDt(e.target.value)}
+                  className="h-10 text-xs rounded-xl cursor-pointer"
+                />
+              </div>
+            </div>
+
+            {/* Advance Payment & Mode */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="adv-amt" className="text-xs font-bold flex items-center gap-1.5">
+                  <CreditCard className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Advance Payment (₹) *</span>
+                </Label>
+                <Input
+                  id="adv-amt"
+                  type="number"
+                  min={0}
+                  required
+                  placeholder="e.g. 2000"
+                  value={advAmount}
+                  onChange={(e) => setAdvAmount(e.target.value)}
+                  className="h-10 text-xs rounded-xl font-mono"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-bold">Payment Mode</Label>
+                <Select value={advPaymentMethod} onValueChange={setAdvPaymentMethod}>
+                  <SelectTrigger className="h-10 text-xs rounded-xl">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-xl">
+                    <SelectItem value="upi" className="text-xs">UPI / QR Code</SelectItem>
+                    <SelectItem value="cash" className="text-xs">Cash</SelectItem>
+                    <SelectItem value="card" className="text-xs">Card</SelectItem>
+                    <SelectItem value="net_banking" className="text-xs">Bank Transfer</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {/* Summary Strip */}
+            <div className="rounded-xl border border-indigo-200/70 bg-indigo-50/50 p-3 flex items-center justify-between text-xs">
+              <div>
+                <p className="text-muted-foreground">
+                  Duration: <strong className="text-foreground">{advDurationDays} {advDurationDays === 1 ? 'Day' : 'Days'}</strong>
+                </p>
+                <p className="text-muted-foreground">
+                  Estimated Total: <strong className="text-foreground font-mono">₹{advEstimatedTotal.toLocaleString('en-IN')}</strong>
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="text-[11px] text-muted-foreground">Balance Due at Pickup</p>
+                <p className="text-sm font-black text-indigo-700 font-mono">
+                  ₹{advBalanceDue.toLocaleString('en-IN')}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="adv-notes" className="text-xs font-bold">Notes</Label>
+              <Textarea
+                id="adv-notes"
+                rows={2}
+                value={advNotes}
+                onChange={(e) => setAdvNotes(e.target.value)}
+                placeholder="Payment reference or customer notes..."
+                className="text-xs rounded-xl resize-none"
+              />
+            </div>
+
+            <DialogFooter className="gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={advSubmitting}
+                onClick={() => setAdvModalOpen(false)}
+                className="text-xs h-9 rounded-xl font-semibold"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={advSubmitting || !advVehicleId}
+                className="text-xs h-9 rounded-xl font-bold bg-indigo-600 hover:bg-indigo-700 text-white gap-1.5 cursor-pointer"
+              >
+                {advSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Confirm &amp; Reserve Car
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Confirm Accept / Reject Dialog */}
       <Dialog
