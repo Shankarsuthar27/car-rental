@@ -35,7 +35,8 @@ import {
   Layers,
   LayoutGrid,
   List,
-  ArrowLeft
+  ArrowLeft,
+  Lock
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { usePermissions } from '@/context/PermissionContext'
@@ -503,12 +504,11 @@ export function AdminVehiclesClient({
 
         {/* Add Vehicle Button & Dialog */}
         <Button
-          disabled={!can('vehicles.manage')}
           onClick={() => setAddModalOpen(true)}
-          className="gradient-brand text-white border-0 hover:opacity-90 font-bold gap-2 text-xs h-10 shadow-lg px-4 rounded-xl cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-          title={!can('vehicles.manage') ? 'Permission required: Add & Edit Vehicles' : 'Register New Fleet Vehicle'}
+          className="gradient-brand text-white border-0 hover:opacity-90 font-bold gap-2 text-xs h-10 shadow-lg px-4 rounded-xl cursor-pointer"
+          title="Adding new fleet vehicles is locked"
         >
-          <Plus className="w-4 h-4" /> Register New Fleet Vehicle
+          <Lock className="w-4 h-4" /> Register New Fleet Vehicle
         </Button>
       </div>
 
@@ -1153,9 +1153,39 @@ export function AdminVehiclesClient({
       )}
 
       {/* ======================================================== */}
-      {/* 1. REGISTER NEW VEHICLE DIALOG */}
+      {/* 1. REGISTER NEW VEHICLE DIALOG (LOCKED) */}
       {/* ======================================================== */}
       <Dialog open={addModalOpen} onOpenChange={setAddModalOpen}>
+        <DialogContent className="max-w-md rounded-3xl p-6">
+          <DialogHeader>
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-600 flex items-center justify-center shrink-0">
+                <Lock className="w-5 h-5" />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-black text-foreground">
+                  Adding New is Locked
+                </DialogTitle>
+                <DialogDescription className="text-xs text-muted-foreground mt-0.5">
+                  Registering new fleet vehicles is currently locked. Please contact the administrator to enable adding new vehicles.
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+          <DialogFooter className="pt-2">
+            <Button
+              type="button"
+              onClick={() => setAddModalOpen(false)}
+              className="w-full sm:w-auto h-9 px-5 rounded-xl text-xs font-bold cursor-pointer"
+            >
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {false && (
+      <Dialog open={false} onOpenChange={setAddModalOpen}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto rounded-3xl p-6">
           <DialogHeader>
             <div className="flex items-center gap-2.5 mb-1">
@@ -1487,6 +1517,7 @@ export function AdminVehiclesClient({
           </form>
         </DialogContent>
       </Dialog>
+      )}
 
       {/* ======================================================== */}
       {/* 2. EDIT VEHICLE DIALOG */}
