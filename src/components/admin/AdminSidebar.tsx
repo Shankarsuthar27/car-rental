@@ -45,6 +45,7 @@ interface NavItem {
   icon: React.ElementType
   badge?: string
   permission?: string
+  disabled?: boolean
   children?: NavChild[]
 }
 
@@ -58,6 +59,7 @@ const workspaceNavItems: NavItem[] = [
     label: 'Inquiry',
     href: '/admin/notifications',
     icon: MessageSquareText,
+    disabled: true,
   },
   {
     label: 'Fleet',
@@ -244,7 +246,14 @@ export function AdminSidebar({ collapsed, onToggle }: AdminSidebarProps) {
 
     // Collapsed mode: Icon-only with Tooltip & popover
     if (collapsed) {
-      const linkContent = item.href && allowed ? (
+      const linkContent = item.disabled ? (
+        <div
+          title={item.label}
+          className="relative h-11 w-full flex items-center justify-center rounded-lg text-slate-600 dark:text-white cursor-default select-none"
+        >
+          <Icon size={19} strokeWidth={1.8} className="shrink-0" />
+        </div>
+      ) : item.href && allowed ? (
         <Link
           href={item.href}
           onClick={handleNavClick}
@@ -334,6 +343,27 @@ export function AdminSidebar({ collapsed, onToggle }: AdminSidebarProps) {
 
     // Expanded Mode: Single Link Item (Dashboard, Inquiry, Customers, etc.)
     if (!hasChildren && item.href) {
+      if (item.disabled) {
+        return (
+          <div
+            key={item.label}
+            className="relative w-full flex items-center h-11 rounded-lg px-3 gap-3 text-sm font-medium select-none cursor-default text-slate-600 dark:text-white"
+          >
+            <Icon
+              size={19}
+              strokeWidth={1.8}
+              className="shrink-0 text-slate-600 dark:text-white/90"
+            />
+            <span className="truncate">{item.label}</span>
+            {badgeText && (
+              <span className="ml-auto shrink-0 min-w-6 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-center text-xs font-semibold tabular-nums text-slate-600 dark:border-[#1b2940] dark:bg-[#131e30] dark:text-white/90">
+                {badgeText}
+              </span>
+            )}
+          </div>
+        )
+      }
+
       if (!allowed) {
         return (
           <div
