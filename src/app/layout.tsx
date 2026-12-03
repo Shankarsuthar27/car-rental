@@ -1,8 +1,8 @@
-import type { Metadata } from 'next'
-import './globals.css'
-import { Toaster } from '@/components/ui/toaster'
+//import type { Metadata } from 'next'
+//import './globals.css'
+//import { Toaster } from '@/components/ui/toaster'
 
-export const metadata: Metadata = {
+//export const metadata: Metadata = {
   title: {
     default: 'JSD — Jalore Self Drive Car Rental',
     template: '%s | JSD Jalore Self Drive Car Rental',
