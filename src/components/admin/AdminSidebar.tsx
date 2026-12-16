@@ -59,7 +59,6 @@ const workspaceNavItems: NavItem[] = [
     label: 'Inquiry',
     href: '/admin/notifications',
     icon: MessageSquareText,
-    disabled: true,
   },
   {
     label: 'Fleet',
