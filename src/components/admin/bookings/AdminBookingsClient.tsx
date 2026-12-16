@@ -126,13 +126,20 @@ interface ReturnPayload {
 
 function getSafeCustomerName(customer: unknown): string {
   if (!customer || typeof customer !== 'object') return 'Valued Customer'
-  const c = customer as CustomerFormattedData
-  return (
-    c.profile?.full_name ||
-    c.emergency_contact_name ||
-    c.customer_code ||
-    'Valued Customer'
-  )
+  const c = customer as CustomerFormattedData & { full_name?: string; name?: string }
+  const profileName = typeof c.profile?.full_name === 'string' ? c.profile.full_name.trim() : ''
+  const isGenericProfileName =
+    !profileName ||
+    profileName === 'Customer' ||
+    profileName === 'Valued Customer' ||
+    /^Customer \(CUST-/i.test(profileName)
+
+  if (!isGenericProfileName) return profileName
+  if (c.full_name && c.full_name !== 'Customer') return c.full_name
+  if (c.name && c.name !== 'Customer') return c.name
+  if (c.emergency_contact_name && c.emergency_contact_name !== 'Customer') return c.emergency_contact_name
+  if (c.customer_code) return c.customer_code
+  return 'Valued Customer'
 }
 
 function getSafeCustomerPhone(customer: unknown): string {
@@ -186,6 +193,7 @@ export function generateRentalReceiptText(b: Booking): string {
   const customerName = (rawName && rawName !== 'Valued Customer')
     ? rawName.toUpperCase()
     : 'INDAR SINGH S/O MALAM SINGH'
+  const customerCode = (b.customer as any)?.customer_code ? String((b.customer as any).customer_code).toUpperCase() : ''
   const customerPhone = getSafeCustomerPhone(b.customer) || '6383528319'
 
   const vehicleModel = (b.vehicle ? `${b.vehicle.brand} ${b.vehicle.model}` : 'MARUTI FRONX').trim().toUpperCase()
@@ -302,6 +310,7 @@ export function generateRentalReceiptText(b: Booking): string {
     '',
     '[CUSTOMER DETAILS]',
     `Name : ${customerName}`,
+    ...(customerCode && customerCode !== customerName ? [`ID   : ${customerCode}`] : []),
     `Phone: ${customerPhone}`,
     '',
     '[VEHICLE DETAILS]',

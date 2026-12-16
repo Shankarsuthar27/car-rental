@@ -35,7 +35,7 @@ export async function GET(req: Request) {
       .select(`
         *,
         vehicle:vehicles(id, brand, model, registration_number, vehicle_type, daily_rate, hourly_rate, extra_km_charge, images:vehicle_images(id, url, is_primary)),
-        customer:customers(id, customer_code, profile:profiles!customers_profile_id_fkey(id, full_name, email, phone)),
+        customer:customers(id, customer_code, emergency_contact_name, emergency_contact_phone, profile:profiles!customers_profile_id_fkey(id, full_name, email, phone)),
         pickup_branch:branches!pickup_branch_id(id, name, city),
         return_branch:branches!return_branch_id(id, name, city)
       `)
@@ -188,7 +188,7 @@ export async function PUT(req: Request) {
       .select(`
         *,
         vehicle:vehicles(id, brand, model, registration_number, vehicle_type, daily_rate, hourly_rate, extra_km_charge, images:vehicle_images(id, url, is_primary)),
-        customer:customers(id, customer_code, profile:profiles!customers_profile_id_fkey(id, full_name, email, phone)),
+        customer:customers(id, customer_code, emergency_contact_name, emergency_contact_phone, profile:profiles!customers_profile_id_fkey(id, full_name, email, phone)),
         pickup_branch:branches!pickup_branch_id(id, name, city),
         return_branch:branches!return_branch_id(id, name, city)
       `)
