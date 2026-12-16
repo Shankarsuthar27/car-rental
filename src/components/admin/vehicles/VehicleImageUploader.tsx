@@ -69,12 +69,61 @@ export function VehicleImageUploader({
   const [isDragging, setIsDragging] = useState(false)
   const [uploadMode, setUploadMode] = useState<'upload' | 'url'>('upload')
   const [imageError, setImageError] = useState(false)
+  const [uploading, setUploading] = useState(false)
   const [fileName, setFileName] = useState<string | null>(null)
   const [fileSize, setFileSize] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
+  // Compress/resize image in browser and upload to Storage (never store base64 in DB)
+  const compressImage = async (file: File): Promise<File> => {
+    if (typeof window === 'undefined' || !file.type.startsWith('image/') || file.type === 'image/avif') {
+      return file
+    }
+    return new Promise((resolve) => {
+      const img = new window.Image()
+      const objectUrl = URL.createObjectURL(file)
+      img.onload = () => {
+        URL.revokeObjectURL(objectUrl)
+        const maxWidth = 1200
+        let { width, height } = img
+        if (width > maxWidth) {
+          height = Math.round((height * maxWidth) / width)
+          width = maxWidth
+        }
+        const canvas = document.createElement('canvas')
+        canvas.width = width
+        canvas.height = height
+        const ctx = canvas.getContext('2d')
+        if (!ctx) {
+          resolve(file)
+          return
+        }
+        ctx.drawImage(img, 0, 0, width, height)
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              resolve(file)
+              return
+            }
+            const compressed = new File([blob], file.name.replace(/\.[^.]+$/, '.webp'), {
+              type: 'image/webp',
+            })
+            resolve(compressed)
+          },
+          'image/webp',
+          0.82
+        )
+      }
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl)
+        resolve(file)
+      }
+      img.src = objectUrl
+    })
+  }
+
   // Process File
-  const handleFile = useCallback((file: File) => {
+  const handleFile = useCallback(async (file: File) => {
     if (!file.type.startsWith('image/')) {
       alert('Please upload a valid image file (PNG, JPG, WEBP, AVIF).')
       return
@@ -86,20 +135,34 @@ export function VehicleImageUploader({
       return
     }
 
-    setFileName(file.name)
-    const formattedSize = file.size > 1024 * 1024
-      ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
-      : `${Math.round(file.size / 1024)} KB`
-    setFileSize(formattedSize)
+    setUploading(true)
     setImageError(false)
+    try {
+      const optimizedFile = await compressImage(file)
+      setFileName(optimizedFile.name)
+      const formattedSize = optimizedFile.size > 1024 * 1024
+        ? `${(optimizedFile.size / (1024 * 1024)).toFixed(1)} MB`
+        : `${Math.round(optimizedFile.size / 1024)} KB`
+      setFileSize(formattedSize)
 
-    const reader = new FileReader()
-    reader.onload = (e) => {
-      if (typeof e.target?.result === 'string') {
-        onChange(e.target.result)
+      const formData = new FormData()
+      formData.append('file', optimizedFile)
+
+      const res = await fetch('/api/admin/vehicles/upload', {
+        method: 'POST',
+        body: formData,
+      })
+      const json = await res.json()
+      if (!res.ok || !json.url) {
+        throw new Error(json.error || 'Failed to upload image')
       }
+      onChange(json.url)
+    } catch (err: unknown) {
+      setImageError(true)
+      alert(err instanceof Error ? err.message : 'Failed to upload image')
+    } finally {
+      setUploading(false)
     }
-    reader.readAsDataURL(file)
   }, [onChange])
 
   // Drag & Drop Handlers

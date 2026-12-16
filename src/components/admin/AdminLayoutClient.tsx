@@ -50,8 +50,6 @@ export function AdminLayoutClient({ children, profile }: AdminLayoutClientProps)
     return () => window.removeEventListener('resize', handleResize)
   }, [])
 
-  return <div className="min-h-screen w-full bg-white" />
-
   return (
     <div className="flex min-h-dvh h-dvh overflow-hidden bg-background">
       {/* Desktop sidebar - hidden on mobile/tablet */}

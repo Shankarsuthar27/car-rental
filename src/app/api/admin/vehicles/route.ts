@@ -1,6 +1,46 @@
 import { NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
+import crypto from 'crypto'
 import { createAdminClient } from '@/lib/supabase/admin'
+
+async function resolveVehicleImageUrl(
+  supabase: ReturnType<typeof createAdminClient>,
+  rawUrl: string
+): Promise<string> {
+  const trimmed = rawUrl.trim()
+  if (!trimmed.startsWith('data:image/')) return trimmed
+
+  const match = trimmed.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/)
+  if (!match) return trimmed
+
+  let ext = match[1].toLowerCase()
+  const mime = `image/${ext}`
+  if (ext === 'jpeg') ext = 'jpg'
+  if (ext === 'svg+xml') ext = 'svg'
+
+  const buffer = Buffer.from(match[2], 'base64')
+  const fileName = `${crypto.randomUUID()}.${ext}`
+  const bucket = 'vehicle-images'
+
+  const { data: buckets } = await supabase.storage.listBuckets()
+  if (!(buckets || []).some((b) => b.name === bucket)) {
+    await supabase.storage.createBucket(bucket, {
+      public: true,
+      fileSizeLimit: 5 * 1024 * 1024,
+    })
+  }
+
+  const { error: uploadErr } = await supabase.storage
+    .from(bucket)
+    .upload(fileName, buffer, { contentType: mime, cacheControl: '31536000', upsert: false })
+
+  if (uploadErr) {
+    throw new Error(`Image upload failed: ${uploadErr.message}`)
+  }
+
+  const { data } = supabase.storage.from(bucket).getPublicUrl(fileName)
+  return data.publicUrl
+}
 import { VehicleService } from '@/services/VehicleService'
 import type { Vehicle, VehicleStatus } from '@/types'
 
@@ -173,11 +213,12 @@ export async function POST(req: Request) {
       throw createErr || new Error('Failed to insert vehicle.')
     }
 
-    // Add primary image if supplied
+    // Add primary image if supplied (never store raw base64 in Postgres)
     if (image_url && image_url.trim()) {
+      const safeUrl = await resolveVehicleImageUrl(supabase, image_url)
       await supabase.from('vehicle_images').insert({
         vehicle_id: createdVehicle.id,
-        url: image_url.trim(),
+        url: safeUrl,
         is_primary: true,
         sort_order: 0
       })
@@ -321,10 +362,11 @@ export async function PUT(req: Request) {
       throw updateErr
     }
 
-    // Handle primary image update if provided
+    // Handle primary image update if provided (never store raw base64 in Postgres)
     if (image_url !== undefined && image_url !== null) {
       const trimmedUrl = image_url.trim()
       if (trimmedUrl) {
+        const safeUrl = await resolveVehicleImageUrl(supabase, trimmedUrl)
         const { data: existingImg } = await supabase
           .from('vehicle_images')
           .select('id')
@@ -335,12 +377,12 @@ export async function PUT(req: Request) {
         if (existingImg) {
           await supabase
             .from('vehicle_images')
-            .update({ url: trimmedUrl })
+            .update({ url: safeUrl })
             .eq('id', existingImg.id)
         } else {
           await supabase.from('vehicle_images').insert({
             vehicle_id: id,
-            url: trimmedUrl,
+            url: safeUrl,
             is_primary: true,
             sort_order: 0
           })

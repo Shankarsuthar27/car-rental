@@ -257,7 +257,7 @@ export function AdminSidebar({ collapsed, onToggle }: AdminSidebarProps) {
         <Link
           href={item.href}
           onClick={handleNavClick}
-          prefetch={true}
+          prefetch={false}
           title={item.label}
           className={cn(
             'relative h-11 w-full flex items-center justify-center rounded-lg transition-all duration-150',
@@ -325,7 +325,7 @@ export function AdminSidebar({ collapsed, onToggle }: AdminSidebarProps) {
                     key={child.href}
                     href={child.href}
                     onClick={handleNavClick}
-                    prefetch={true}
+                    prefetch={false}
                     className="flex items-center justify-between gap-2 text-xs py-1 px-2 rounded-md text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-white dark:hover:text-white dark:hover:bg-white/10 transition-colors"
                   >
                     <span>{child.label}</span>
@@ -383,7 +383,7 @@ export function AdminSidebar({ collapsed, onToggle }: AdminSidebarProps) {
           key={item.label}
           href={item.href}
           onClick={handleNavClick}
-          prefetch={true}
+          prefetch={false}
           className={cn(
             'relative w-full flex items-center h-11 rounded-lg px-3 gap-3 text-sm font-medium transition-all duration-150 group select-none',
             active
@@ -495,7 +495,7 @@ export function AdminSidebar({ collapsed, onToggle }: AdminSidebarProps) {
                     key={child.href}
                     href={child.href}
                     onClick={handleNavClick}
-                    prefetch={true}
+                    prefetch={false}
                     className={cn(
                       'flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150',
                       isChildActive
