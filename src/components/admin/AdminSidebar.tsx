@@ -199,6 +199,13 @@ export function AdminSidebar({ collapsed, onToggle }: AdminSidebarProps) {
     document.cookie = 'driveease_demo_role=; path=/; max-age=0'
     document.cookie = 'driveease_user_permissions=; path=/; max-age=0'
     document.cookie = 'driveease_user_name=; path=/; max-age=0'
+    document.cookie = 'driveease_user_email=; path=/; max-age=0'
+    document.cookie = 'driveease_session_expires=; path=/; max-age=0'
+    try {
+      localStorage.removeItem('jsd_session_expires')
+    } catch {
+      // Ignore storage errors
+    }
     await supabase.auth.signOut()
     router.push('/login')
     router.refresh()

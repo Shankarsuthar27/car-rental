@@ -81,28 +81,37 @@ export async function POST(req: Request) {
         name: fullName,
       })
 
-      // Set auth session cookies
+      const sessionMaxAgeSeconds = 2 * 60 * 60 // 2 hours
+      const sessionExpiresAt = String(Date.now() + sessionMaxAgeSeconds * 1000)
+
+      // Set auth session cookies (auto-expire after 2 hours)
       response.cookies.set('driveease_demo_role', userRole, {
         path: '/',
-        maxAge: 2592000,
+        maxAge: sessionMaxAgeSeconds,
         sameSite: 'lax',
         httpOnly: false,
       })
       response.cookies.set('driveease_user_permissions', encodeURIComponent(JSON.stringify(userPermissions)), {
         path: '/',
-        maxAge: 2592000,
+        maxAge: sessionMaxAgeSeconds,
         sameSite: 'lax',
         httpOnly: false,
       })
       response.cookies.set('driveease_user_name', encodeURIComponent(fullName), {
         path: '/',
-        maxAge: 2592000,
+        maxAge: sessionMaxAgeSeconds,
         sameSite: 'lax',
         httpOnly: false,
       })
       response.cookies.set('driveease_user_email', encodeURIComponent(cleanEmail), {
         path: '/',
-        maxAge: 2592000,
+        maxAge: sessionMaxAgeSeconds,
+        sameSite: 'lax',
+        httpOnly: false,
+      })
+      response.cookies.set('driveease_session_expires', sessionExpiresAt, {
+        path: '/',
+        maxAge: sessionMaxAgeSeconds,
         sameSite: 'lax',
         httpOnly: false,
       })

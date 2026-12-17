@@ -56,16 +56,23 @@ function LoginForm() {
         return
       }
 
-      // Set client session cookies matching server returned role and permissions
+      // Set client session cookies matching server returned role and permissions (2-hour auto logout)
       const userRole = data.role || 'staff'
       const userPerms = Array.isArray(data.permissions) ? data.permissions : []
       const userName = data.name || 'Staff Member'
-      const maxAge = rememberMe ? 2592000 : 86400
+      const maxAge = 2 * 60 * 60 // 2 hours
+      const expiresAt = Date.now() + maxAge * 1000
 
       document.cookie = `driveease_demo_role=${userRole}; path=/; max-age=${maxAge}; SameSite=Lax`
       document.cookie = `driveease_user_permissions=${encodeURIComponent(JSON.stringify(userPerms))}; path=/; max-age=${maxAge}; SameSite=Lax`
       document.cookie = `driveease_user_name=${encodeURIComponent(userName)}; path=/; max-age=${maxAge}; SameSite=Lax`
       document.cookie = `driveease_user_email=${encodeURIComponent(cleanEmail)}; path=/; max-age=${maxAge}; SameSite=Lax`
+      document.cookie = `driveease_session_expires=${expiresAt}; path=/; max-age=${maxAge}; SameSite=Lax`
+      try {
+        localStorage.setItem('jsd_session_expires', String(expiresAt))
+      } catch {
+        // Ignore storage errors
+      }
 
       window.location.href = redirectTo || '/admin/dashboard'
     } catch (err) {

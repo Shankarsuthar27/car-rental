@@ -40,6 +40,74 @@ export function AdminLayoutClient({ children, profile }: AdminLayoutClientProps)
     })
   }
 
+  // Auto-logout after 2 hours
+  useEffect(() => {
+    const TWO_HOURS_MS = 2 * 60 * 60 * 1000
+
+    const getSessionExpiry = (): number => {
+      const cookieMatch = document.cookie
+        .split('; ')
+        .find(row => row.startsWith('driveease_session_expires='))
+      const fromCookie = cookieMatch ? Number(cookieMatch.split('=')[1]) : NaN
+      if (Number.isFinite(fromCookie) && fromCookie > 0) return fromCookie
+
+      try {
+        const fromStorage = Number(localStorage.getItem('jsd_session_expires'))
+        if (Number.isFinite(fromStorage) && fromStorage > 0) return fromStorage
+      } catch {
+        // Ignore storage errors
+      }
+
+      const fallbackExpiry = Date.now() + TWO_HOURS_MS
+      document.cookie = `driveease_session_expires=${fallbackExpiry}; path=/; max-age=${TWO_HOURS_MS / 1000}; SameSite=Lax`
+      try {
+        localStorage.setItem('jsd_session_expires', String(fallbackExpiry))
+      } catch {
+        // Ignore storage errors
+      }
+      return fallbackExpiry
+    }
+
+    const performAutoLogout = () => {
+      const cookiesToClear = [
+        'driveease_demo_role',
+        'driveease_user_permissions',
+        'driveease_user_name',
+        'driveease_user_email',
+        'driveease_session_expires',
+      ]
+      for (const name of cookiesToClear) {
+        document.cookie = `${name}=; path=/; max-age=0`
+      }
+      try {
+        localStorage.removeItem('jsd_session_expires')
+      } catch {
+        // Ignore storage errors
+      }
+      window.location.replace('/login?expired=1')
+    }
+
+    const checkExpiry = () => {
+      if (Date.now() >= getSessionExpiry()) {
+        performAutoLogout()
+      }
+    }
+
+    const expiresAt = getSessionExpiry()
+    const remainingMs = Math.max(0, expiresAt - Date.now())
+    const timeoutId = window.setTimeout(performAutoLogout, remainingMs)
+    const intervalId = window.setInterval(checkExpiry, 30000)
+    window.addEventListener('focus', checkExpiry)
+    document.addEventListener('visibilitychange', checkExpiry)
+
+    return () => {
+      window.clearTimeout(timeoutId)
+      window.clearInterval(intervalId)
+      window.removeEventListener('focus', checkExpiry)
+      document.removeEventListener('visibilitychange', checkExpiry)
+    }
+  }, [])
+
   // Track desktop viewport (>= 768px) to safely apply layout offset
   useEffect(() => {
     const handleResize = () => {
