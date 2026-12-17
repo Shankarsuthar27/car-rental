@@ -55,9 +55,12 @@ function hashValue(value: string, email: string): string {
     .digest('hex')
 }
 
+const OWNER_ADMIN_EMAIL = 'jalorecarrentel@gmail.com'
+const OWNER_RECOVERY_EMAIL = (process.env.OWNER_EMAIL || process.env.ADMIN_EMAIL || 'ss2137789@gmail.com').trim().toLowerCase()
+
 function canonicalEmail(rawEmail: string): string {
   const normalized = rawEmail.trim().toLowerCase()
-  return normalized === 'jalorecarrentel' ? 'jalorecarrentel@gmail.com' : normalized
+  return normalized === 'jalorecarrentel' ? OWNER_ADMIN_EMAIL : normalized
 }
 
 export class PasswordResetService {
@@ -71,15 +74,19 @@ export class PasswordResetService {
       return true
     }
 
+    const emailsToCheck =
+      email === OWNER_ADMIN_EMAIL && OWNER_RECOVERY_EMAIL !== OWNER_ADMIN_EMAIL
+        ? [OWNER_ADMIN_EMAIL, OWNER_RECOVERY_EMAIL]
+        : [email]
+
     try {
       const supabase = createAdminClient()
       const { data, error } = await supabase
         .from('system_auth_credentials')
         .select('password_hash')
-        .eq('email', email)
-        .maybeSingle()
+        .in('email', emailsToCheck)
 
-      if (!error && data && data.password_hash) {
+      if (!error && data && data.some(row => Boolean(row.password_hash))) {
         return true
       }
     } catch (err) {
@@ -95,20 +102,30 @@ export class PasswordResetService {
   static async validateCredentials(rawEmail: string, rawPassword: string): Promise<boolean> {
     const email = canonicalEmail(rawEmail)
     const password = rawPassword.trim()
-    const inputHash = hashValue(password, email)
 
     // 1. Check persistent Supabase database table (system_auth_credentials)
+    const emailsToCheck =
+      email === OWNER_ADMIN_EMAIL && OWNER_RECOVERY_EMAIL !== OWNER_ADMIN_EMAIL
+        ? [OWNER_ADMIN_EMAIL, OWNER_RECOVERY_EMAIL]
+        : [email]
+
     try {
       const supabase = createAdminClient()
       const { data, error } = await supabase
         .from('system_auth_credentials')
-        .select('password_hash')
-        .eq('email', email)
-        .maybeSingle()
+        .select('email, password_hash, updated_at')
+        .in('email', emailsToCheck)
 
-      if (!error && data && data.password_hash) {
-        // If a password was reset/saved in the database, ONLY accept if hashes match exactly
-        return data.password_hash === inputHash
+      if (!error && data && data.length > 0) {
+        // Use the most recently updated credential row so only the latest password is valid
+        const latestRow = data
+          .filter(row => Boolean(row.password_hash))
+          .sort((a, b) => new Date(b.updated_at || 0).getTime() - new Date(a.updated_at || 0).getTime())[0]
+
+        if (latestRow) {
+          const inputHash = hashValue(password, latestRow.email)
+          return latestRow.password_hash === inputHash
+        }
       }
     } catch (err) {
       console.warn('[PasswordResetService] DB credentials check note:', err)
@@ -121,9 +138,7 @@ export class PasswordResetService {
     }
 
     // 3. Fallback: Default administrator credentials (only when no updated password exists)
-    if (email === 'jalorecarrentel@gmail.com') {
-      return password === 'Admin@1212'
-    }
+    
 
     return false
   }
@@ -170,7 +185,7 @@ export class PasswordResetService {
    * Request 6-digit OTP and send via email
    */
   static async requestOtp(rawEmail: string): Promise<{ success: boolean; message: string; cooldownSeconds?: number }> {
-    const email = rawEmail.trim().toLowerCase()
+    const email = canonicalEmail(rawEmail)
     if (!email || !email.includes('@')) {
       return { success: false, message: 'Please enter a valid email address.' }
     }
@@ -243,7 +258,7 @@ export class PasswordResetService {
     resetToken?: string
     remainingAttempts?: number
   }> {
-    const email = rawEmail.trim().toLowerCase()
+    const email = canonicalEmail(rawEmail)
     const otp = rawOtp.trim()
 
     if (!email || !otp || otp.length !== 6) {
@@ -389,11 +404,12 @@ export class PasswordResetService {
     resetToken: string,
     newPassword: string
   ): Promise<{ success: boolean; message: string }> {
-    if (!resetToken || !newPassword) {
+    const cleanPassword = newPassword.trim()
+    if (!resetToken || !cleanPassword) {
       return { success: false, message: 'Invalid request parameters.' }
     }
 
-    if (newPassword.length < 8) {
+    if (cleanPassword.length < 8) {
       return { success: false, message: 'Password must be at least 8 characters long.' }
     }
 
@@ -456,43 +472,72 @@ export class PasswordResetService {
       }
     }
 
-    // Compute persistent hash for the new password
-    const newPasswordHash = hashValue(newPassword, matchingEmail)
+    const targetEmail = canonicalEmail(matchingEmail)
+    const nowIso = new Date().toISOString()
+
+    // If resetting via the owner's recovery email or owner admin email, update the owner admin credential too
+    const emailsToPersist =
+      targetEmail === OWNER_RECOVERY_EMAIL || targetEmail === OWNER_ADMIN_EMAIL
+        ? Array.from(new Set([targetEmail, OWNER_ADMIN_EMAIL]))
+        : [targetEmail]
+
+    const records = emailsToPersist.map(em => ({
+      email: em,
+      password_hash: hashValue(cleanPassword, em),
+      updated_at: nowIso,
+    }))
 
     // 3. PERSIST new password in Supabase system_auth_credentials table
     try {
       const supabase = createAdminClient()
-      await supabase.from('system_auth_credentials').upsert(
-        {
-          email: matchingEmail,
-          password_hash: newPasswordHash,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'email' }
-      )
+      const { error: upsertError } = await supabase
+        .from('system_auth_credentials')
+        .upsert(records, { onConflict: 'email' })
+
+      if (upsertError) {
+        console.error('[PasswordResetService] DB store error:', upsertError)
+        return {
+          success: false,
+          message: 'Failed to store new password in database. Please try again.',
+        }
+      }
+
+      // Clean up legacy short-alias row so only canonical admin email exists in DB
+      if (emailsToPersist.includes(OWNER_ADMIN_EMAIL)) {
+        await supabase
+          .from('system_auth_credentials')
+          .delete()
+          .eq('email', 'jalorecarrentel')
+      }
     } catch (err) {
       console.error('[PasswordResetService] DB store error:', err)
+      return {
+        success: false,
+        message: 'Failed to store new password in database. Please try again.',
+      }
     }
 
     // 4. Update memory store for current instance
-    PasswordResetService.setPassword(matchingEmail, newPassword)
+    for (const em of emailsToPersist) {
+      PasswordResetService.setPassword(em, cleanPassword)
+    }
 
     // 5. Update password in Supabase Auth
     try {
       const supabase = createAdminClient()
       const { data: userList } = await supabase.auth.admin.listUsers()
       const targetUser = userList?.users?.find(
-        u => u.email?.toLowerCase() === matchingEmail
+        u => u.email?.toLowerCase() === targetEmail
       )
 
       if (targetUser) {
         await supabase.auth.admin.updateUserById(targetUser.id, {
-          password: newPassword,
+          password: cleanPassword,
         })
       } else {
         await supabase.auth.admin.createUser({
-          email: matchingEmail,
-          password: newPassword,
+          email: targetEmail,
+          password: cleanPassword,
           email_confirm: true,
           user_metadata: { full_name: 'Admin DriveEase' },
         })

@@ -21,8 +21,11 @@ export async function POST(req: Request) {
 
     if (isLocalValid) {
       // Check if this is the master owner or a team member/manager
+      const ownerRecoveryEmail = (process.env.OWNER_EMAIL || process.env.ADMIN_EMAIL || 'ss2137789@gmail.com').trim().toLowerCase()
       const isMasterAdmin =
-        cleanEmail === 'jalorecarrentel@gmail.com' || cleanEmail === 'jalorecarrentel'
+        cleanEmail === 'jalorecarrentel@gmail.com' ||
+        cleanEmail === 'jalorecarrentel' ||
+        cleanEmail === ownerRecoveryEmail
 
       let userRole = isMasterAdmin ? 'super_admin' : 'staff'
       let userPermissions: string[] = isMasterAdmin ? ['*'] : []
@@ -113,7 +116,10 @@ export async function POST(req: Request) {
     // so only the newly updated password is accepted.
     if (await PasswordResetService.hasStoredPassword(cleanEmail)) {
       return NextResponse.json(
-        { error: 'Invalid credentials. Please check your email and password.' },
+        {
+          success: false,
+          message: 'Access Denied: Invalid administrator credentials. Only authorized staff can access the admin panel.',
+        },
         { status: 401 }
       )
     }
