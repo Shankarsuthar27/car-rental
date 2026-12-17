@@ -109,6 +109,15 @@ export async function POST(req: Request) {
       return response
     }
 
+    // If a reset/updated password is stored for this user, do NOT fall back to Supabase Auth
+    // so only the newly updated password is accepted.
+    if (await PasswordResetService.hasStoredPassword(cleanEmail)) {
+      return NextResponse.json(
+        { error: 'Invalid credentials. Please check your email and password.' },
+        { status: 401 }
+      )
+    }
+
     // 2. Check against Supabase Auth as secondary fallback
     try {
       const supabase = createAdminClient()

@@ -55,12 +55,45 @@ function hashValue(value: string, email: string): string {
     .digest('hex')
 }
 
+function canonicalEmail(rawEmail: string): string {
+  const normalized = rawEmail.trim().toLowerCase()
+  return normalized === 'jalorecarrentel' ? 'jalorecarrentel@gmail.com' : normalized
+}
+
 export class PasswordResetService {
+  /**
+   * Check whether a user has an updated/stored password in the DB or memory store.
+   * When true, login must ONLY accept that updated password (no fallback to default or stale Auth passwords).
+   */
+  static async hasStoredPassword(rawEmail: string): Promise<boolean> {
+    const email = canonicalEmail(rawEmail)
+    if (adminCredentialsStore.has(email)) {
+      return true
+    }
+
+    try {
+      const supabase = createAdminClient()
+      const { data, error } = await supabase
+        .from('system_auth_credentials')
+        .select('password_hash')
+        .eq('email', email)
+        .maybeSingle()
+
+      if (!error && data && data.password_hash) {
+        return true
+      }
+    } catch (err) {
+      console.warn('[PasswordResetService] DB password existence check note:', err)
+    }
+
+    return false
+  }
+
   /**
    * Validate login credentials against persistent database and updated passwords
    */
   static async validateCredentials(rawEmail: string, rawPassword: string): Promise<boolean> {
-    const email = rawEmail.trim().toLowerCase()
+    const email = canonicalEmail(rawEmail)
     const password = rawPassword.trim()
     const inputHash = hashValue(password, email)
 
@@ -87,8 +120,8 @@ export class PasswordResetService {
       return currentMemoryPassword === password
     }
 
-    // 3. Fallback: Default administrator credentials
-    if (email === 'jalorecarrentel@gmail.com' || email === 'jalorecarrentel') {
+    // 3. Fallback: Default administrator credentials (only when no updated password exists)
+    if (email === 'jalorecarrentel@gmail.com') {
       return password === 'Admin@1212'
     }
 
@@ -99,11 +132,8 @@ export class PasswordResetService {
    * Update stored credentials directly
    */
   static setPassword(rawEmail: string, newPassword: string): void {
-    const email = rawEmail.trim().toLowerCase()
+    const email = canonicalEmail(rawEmail)
     adminCredentialsStore.set(email, newPassword.trim())
-    if (email === 'jalorecarrentel@gmail.com') {
-      adminCredentialsStore.set('jalorecarrentel', newPassword.trim())
-    }
   }
 
   /**
