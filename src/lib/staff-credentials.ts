@@ -1,15 +1,8 @@
-import crypto from 'crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { hashPassword } from './password-hash'
 
-const SALT = process.env.SUPABASE_SERVICE_ROLE_KEY || 'driveease_secure_salt_2026'
-const RESERVED_OWNER_IDS = new Set(['jalorecarrentel@gmail.com', 'jalorecarrentel'])
-
-export function hashStaffSecret(value: string, identifier: string): string {
-  return crypto
-    .createHash('sha256')
-    .update(`${value}:${identifier}:${SALT}`)
-    .digest('hex')
-}
+const RESERVED_OWNER_IDS = new Set(['jalorecarrentel@gmail.com', 'jalorecarrentel',
+  (process.env.OWNER_EMAIL || process.env.ADMIN_EMAIL || '').trim().toLowerCase()])
 
 /**
  * Deduplicate login identifiers (email, username, short username, employee code)
@@ -19,6 +12,7 @@ export function hashStaffSecret(value: string, identifier: string): string {
 export async function upsertStaffCredentials(
   supabaseAdmin: SupabaseClient,
   password: string,
+  accountEmail: string,
   rawIdentifiers: Array<string | null | undefined>
 ) {
   const uniqueIds = Array.from(
@@ -30,14 +24,16 @@ export async function upsertStaffCredentials(
     )
   )
 
-  if (uniqueIds.length === 0) {
+  if (uniqueIds.length === 0 || RESERVED_OWNER_IDS.has(accountEmail)) {
     throw new Error('At least one valid login identifier is required.')
   }
 
   const nowIso = new Date().toISOString()
+  const passwordHash = await hashPassword(password)
   const records = uniqueIds.map(identifier => ({
     email: identifier,
-    password_hash: hashStaffSecret(password, identifier),
+    account_email: accountEmail,
+    password_hash: passwordHash,
     updated_at: nowIso,
   }))
 

@@ -3,16 +3,22 @@ import { createAdminClient } from '@/lib/supabase/admin'
 
 export async function POST(req: Request) {
   try {
+    if (process.env.NODE_ENV !== 'development') {
+      return NextResponse.json({ success: false, error: 'Demo login is unavailable.' }, { status: 404 })
+    }
     const { role } = await req.json()
-    const isSuperAdmin = role === 'admin'
-    const userRole = isSuperAdmin ? 'super_admin' : 'customer'
-    const email = isSuperAdmin
-      ? process.env.DEMO_ADMIN_EMAIL || process.env.ADMIN_EMAIL || ''
-      : process.env.DEMO_CUSTOMER_EMAIL || ''
-    const password = isSuperAdmin
-      ? process.env.DEMO_ADMIN_PASSWORD || ''
-      : process.env.DEMO_CUSTOMER_PASSWORD || ''
-    const fullName = isSuperAdmin ? 'Administrator' : 'Rahul Sharma'
+    if (role === 'admin') {
+      return NextResponse.json({ success: false, error: 'Use normal login for the administrator account.' }, { status: 403 })
+    }
+    const userRole = 'customer'
+    const email = process.env.DEMO_CUSTOMER_EMAIL || ''
+    const password = process.env.DEMO_CUSTOMER_PASSWORD || ''
+    const fullName = 'Rahul Sharma'
+
+    const ownerEmails = ['jalorecarrentel@gmail.com', process.env.OWNER_EMAIL, process.env.ADMIN_EMAIL]
+    if (ownerEmails.some(owner => owner && owner.trim().toLowerCase() === email.trim().toLowerCase())) {
+      return NextResponse.json({ success: false, error: 'Use normal login for the administrator account.' }, { status: 403 })
+    }
 
     if (!email || !password) {
       return NextResponse.json(
@@ -35,15 +41,11 @@ export async function POST(req: Request) {
       let userId = newUser?.user?.id
 
       if (!userId && createError) {
-        const { data: userList } = await supabase.auth.admin.listUsers()
-        const existing = userList?.users?.find(u => u.email === email)
-        if (existing) {
-          userId = existing.id
-          await supabase.auth.admin.updateUserById(userId, {
-            password,
-            email_confirm: true,
-          })
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password })
+        if (error || !data.user) {
+          return NextResponse.json({ success: false, error: 'Demo login unavailable.' }, { status: 403 })
         }
+        userId = data.user.id
       }
 
       if (userId) {
@@ -58,32 +60,30 @@ export async function POST(req: Request) {
           { onConflict: 'id' }
         )
 
-        if (!isSuperAdmin) {
-          const { data: existingCustomer } = await supabase
-            .from('customers')
-            .select('id')
-            .eq('profile_id', userId)
-            .single()
+        const { data: existingCustomer } = await supabase
+          .from('customers')
+          .select('id')
+          .eq('profile_id', userId)
+          .single()
 
-          if (!existingCustomer) {
-            await supabase.from('customers').insert({
-              profile_id: userId,
-              customer_code: 'CUST-DEMO-001',
-              city: 'Jalore',
-              state: 'Rajasthan',
-              kyc_status: 'verified',
-            })
-          }
+        if (!existingCustomer) {
+          await supabase.from('customers').insert({
+            profile_id: userId,
+            customer_code: 'CUST-DEMO-001',
+            city: 'Jalore',
+            state: 'Rajasthan',
+            kyc_status: 'verified',
+          })
         }
       }
     } catch (e) {
-      console.warn('Supabase Admin provisioning warning (proceeding with demo cookie):', e)
+      console.warn('Demo login failed:', e)
+      return NextResponse.json({ success: false, error: 'Demo login unavailable.' }, { status: 503 })
     }
 
     const response = NextResponse.json({
       success: true,
       email,
-      password,
       role: userRole,
     })
 

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, Suspense } from 'react'
 import Link from 'next/link'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
 import {
   Lock,
@@ -22,7 +22,6 @@ import { BrandLogo } from '@/components/brand/BrandLogo'
 
 function ResetPasswordContent() {
   const router = useRouter()
-  const searchParams = useSearchParams()
 
   const [resetToken, setResetToken] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -35,9 +34,7 @@ function ResetPasswordContent() {
   const [isSuccess, setIsSuccess] = useState(false)
 
   useEffect(() => {
-    const urlToken = searchParams.get('token')
-    const storedToken = typeof window !== 'undefined' ? sessionStorage.getItem('reset_token') : null
-    const targetToken = urlToken || storedToken || ''
+    const targetToken = sessionStorage.getItem('reset_token')
 
     if (!targetToken) {
       router.push('/forgot-password')
@@ -45,7 +42,7 @@ function ResetPasswordContent() {
     }
 
     setResetToken(targetToken)
-  }, [searchParams, router])
+  }, [router])
 
   // Password Requirement Checks
   const hasMinLength = newPassword.length >= 8

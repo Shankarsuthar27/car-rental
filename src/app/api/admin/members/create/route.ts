@@ -44,7 +44,7 @@ export async function POST(req: Request) {
     const employeeCode = `EMP-${randomCode}`
 
     // 3. Store persistent hashed credentials in system_auth_credentials table
-    const { error: credError } = await upsertStaffCredentials(supabaseAdmin, generatedPassword, [
+    const { error: credError } = await upsertStaffCredentials(supabaseAdmin, generatedPassword, staffEmail, [
       staffEmail,
       staffUsername,
       sanitizedName,

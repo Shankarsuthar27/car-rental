@@ -6,7 +6,7 @@ export async function POST(req: Request) {
     const body = await req.json()
     const { resetToken, newPassword } = body
 
-    if (!resetToken || !newPassword) {
+    if (typeof resetToken !== 'string' || typeof newPassword !== 'string' || !resetToken || !newPassword) {
       return NextResponse.json(
         { success: false, message: 'Reset token and new password are required.' },
         { status: 400 }

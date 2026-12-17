@@ -22,9 +22,14 @@ export async function POST(req: Request) {
     }
 
     const cleanPass = password.trim()
+    if (Buffer.byteLength(cleanPass) > 72) {
+      return NextResponse.json({ success: false, error: 'Password exceeds 72 UTF-8 bytes.' }, { status: 400 })
+    }
     const cleanUser = (username || '').trim().toLowerCase().replace(/[^a-z0-9@._-]/g, '')
 
-    if (cleanUser === 'jalorecarrentel' || cleanUser === 'jalorecarrentel@gmail.com') {
+    const ownerIds = ['jalorecarrentel', 'jalorecarrentel@gmail.com',
+      (process.env.OWNER_EMAIL || process.env.ADMIN_EMAIL || '').trim().toLowerCase()]
+    if (cleanUser && ownerIds.includes(cleanUser)) {
       return NextResponse.json(
         { success: false, error: 'Cannot assign the master owner identifier to a staff account.' },
         { status: 400 }
@@ -58,16 +63,9 @@ export async function POST(req: Request) {
         [meta.email, meta.username, meta.short_username, emp.employee_code]
           .filter((e): e is string => Boolean(e && e.trim()))
           .map(e => e.trim().toLowerCase())
-          .filter(e => e !== 'jalorecarrentel@gmail.com' && e !== 'jalorecarrentel')
+          .filter(e => !ownerIds.includes(e))
       )
     )
-
-    if (oldEntries.length > 0) {
-      await supabaseAdmin
-        .from('system_auth_credentials')
-        .delete()
-        .in('email', oldEntries)
-    }
 
     // 3. Compute updated identifiers
     const finalUsername =
@@ -82,7 +80,7 @@ export async function POST(req: Request) {
     meta.email = finalEmail
 
     // 4. Create deduplicated hashed credential entries
-    const { error: credErr } = await upsertStaffCredentials(supabaseAdmin, cleanPass, [
+    const { error: credErr } = await upsertStaffCredentials(supabaseAdmin, cleanPass, finalEmail, [
       finalEmail,
       finalUsername,
       shortUser,
@@ -95,6 +93,14 @@ export async function POST(req: Request) {
         { success: false, error: `Failed to update credentials: ${credErr.message}` },
         { status: 500 }
       )
+    }
+
+    const currentIds = new Set([finalEmail, finalUsername, shortUser, emp.employee_code]
+      .filter(Boolean).map(id => id.toLowerCase()))
+    const obsolete = oldEntries.filter(id => !currentIds.has(id))
+    if (obsolete.length) {
+      const { error } = await supabaseAdmin.from('system_auth_credentials').delete().in('email', obsolete)
+      if (error) throw new Error('Could not remove obsolete login identifiers.')
     }
 
     // 5. Update employees table with updated metadata

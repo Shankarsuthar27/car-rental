@@ -37,13 +37,12 @@ function LoginForm() {
     setErrorMsg(null)
 
     const cleanEmail = email.trim().toLowerCase()
-    const cleanPass = password.trim()
 
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: cleanEmail, password: cleanPass }),
+        body: JSON.stringify({ email: cleanEmail, password }),
       })
 
       const data = await res.json()

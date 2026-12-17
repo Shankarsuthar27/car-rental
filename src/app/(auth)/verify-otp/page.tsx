@@ -175,7 +175,7 @@ function VerifyOtpContent() {
       }
 
       setTimeout(() => {
-        router.push(`/reset-password?token=${encodeURIComponent(data.resetToken)}`)
+        router.replace('/reset-password')
       }, 800)
     } catch (err) {
       setErrorMsg('Network error. Please try again.')

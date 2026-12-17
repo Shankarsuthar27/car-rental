@@ -6,7 +6,7 @@ export async function POST(req: Request) {
     const body = await req.json()
     const { email, otp } = body
 
-    if (!email || !otp) {
+    if (typeof email !== 'string' || typeof otp !== 'string' || !email || !otp) {
       return NextResponse.json(
         { success: false, message: 'Email and 6-digit OTP are required.' },
         { status: 400 }
